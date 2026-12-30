@@ -176,79 +176,79 @@
       "role": "archived_protocol"
     },
     {
-      "path": "results/historical/original-versus-p2-20261030/comparison.csv",
+      "path": "results/historical/original-versus-p2/comparison.csv",
       "original_path": "reports/original-versus-p2-20261030/comparison.csv",
       "sha256": "16f46f02130335b9a7a9eed629e6dfa4b089809da68035248355f3c612a40b05",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/original-versus-p2-20261030/verification.json",
+      "path": "results/historical/original-versus-p2/verification.json",
       "original_path": "reports/original-versus-p2-20261030/verification.json",
       "sha256": "58ed8fb6421d94934fd83dede635488c28a9d84ccfe69b2d743516679e2c02af",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-src-comparison-20261028/comparison.csv",
+      "path": "results/historical/nano-src-comparison/comparison.csv",
       "original_path": "reports/nano-src-comparison-20261028/comparison.csv",
       "sha256": "198684e9419b3bf866d8673c35fd825856d64cac886e4b3c184ee1b89e737419",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-src-comparison-20261028/verification.json",
+      "path": "results/historical/nano-src-comparison/verification.json",
       "original_path": "reports/nano-src-comparison-20261028/verification.json",
       "sha256": "917fa3224314232380e8cfb290790ca23a9278a11c457f1ba8d3bd0a1d705cc7",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/medium-src-comparison-20261029/comparison.csv",
+      "path": "results/historical/medium-src-comparison/comparison.csv",
       "original_path": "reports/medium-src-comparison-20261029/comparison.csv",
       "sha256": "ba03a1949a34faccc7177128779c3801b1cc598990ed69efb4cb6e1eb070dc80",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/medium-src-comparison-20261029/verification.json",
+      "path": "results/historical/medium-src-comparison/verification.json",
       "original_path": "reports/medium-src-comparison-20261029/verification.json",
       "sha256": "eb022cd87de779b8bcdcb27d7214c94ca708565450e8319969ea69c2daff016c",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/medium-adaptive-comparison-20261027/comparison.csv",
+      "path": "results/historical/medium-adaptive-comparison/comparison.csv",
       "original_path": "reports/medium-adaptive-comparison-20261027/comparison.csv",
       "sha256": "bca0fe74ec1d13986df3eb32d83652157df5371e2abe495881d065aa6381e6e6",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/medium-adaptive-comparison-20261027/verification.json",
+      "path": "results/historical/medium-adaptive-comparison/verification.json",
       "original_path": "reports/medium-adaptive-comparison-20261027/verification.json",
       "sha256": "2fbb4f195c5daf43bbf5004b0a04cd9a55356bd6dc485502fb4cd1041f3a4f29",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/medium-neck-final-comparison-20261027/verification.json",
+      "path": "results/historical/medium-neck-final-comparison/verification.json",
       "original_path": "reports/medium-neck-final-comparison-20261027/verification.json",
       "sha256": "cf1f017eb369c619c63aa021e4b7ce34a61cd4a947f28ca75ccde48d6ab86dd8",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-dysample-comparison-20261029/comparison.csv",
+      "path": "results/historical/nano-dysample-comparison/comparison.csv",
       "original_path": "reports/nano-dysample-comparison-20261029/comparison.csv",
       "sha256": "ce64df84d8ab481c5e924668a5ceb153526b4dd07dea16370d370f7fb557dfa1",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-dysample-comparison-20261029/verification.json",
+      "path": "results/historical/nano-dysample-comparison/verification.json",
       "original_path": "reports/nano-dysample-comparison-20261029/verification.json",
       "sha256": "cec48b9032f1540ed8a55c90e27ffd9ab88efbc9170a5331aa9eb6aab359838d",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-adaptive-dysample-comparison-20261029/comparison.csv",
+      "path": "results/historical/nano-adaptive-dysample-comparison/comparison.csv",
       "original_path": "reports/nano-adaptive-dysample-comparison-20261029/comparison.csv",
       "sha256": "1847f167a74512ef472dfc9edc4b5baf778687ad61df8b2a92a321aa3ecc8551",
       "role": "historical_result"
     },
     {
-      "path": "results/historical/nano-adaptive-dysample-comparison-20261029/verification.json",
+      "path": "results/historical/nano-adaptive-dysample-comparison/verification.json",
       "original_path": "reports/nano-adaptive-dysample-comparison-20261029/verification.json",
       "sha256": "92e19fb170c574624986ca382e8c52b1be0217d224fa8393b764e98d6917adbb",
       "role": "historical_result"
@@ -566,7 +566,7 @@
       "role": "case_study_result"
     },
     {
-      "path": "results/historical/medium-neck-final-comparison-20261027/medium-comparison.csv",
+      "path": "results/historical/medium-neck-final-comparison/medium-comparison.csv",
       "original_path": "reports/medium-neck-final-comparison-20261027/medium-comparison.csv",
       "sha256": "4108fdb8a50f60e2fcbc7338d7d470214c4e91fcdf68d1ba8ed8ad87ac3b558c",
       "role": "historical_result"
