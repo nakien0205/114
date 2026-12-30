@@ -16,7 +16,7 @@
 
 The root contains the README, license, requirements entry files, package/test metadata, and folders. Standalone audit/proposal/planning Markdown is local-only.
 
-Original `research/`, `reports/`, `system_4stage/`, paper downloads, and scratch outputs remain on the owner's computer. The shared source and result selection is explicit; those historical directories are not the required checkout layout. Frozen copies retain their original bytes, while maintained packages use the new paths.
+Original `research/`, `reports/`, `system_4stage/`, paper downloads, and scratch outputs are kept locally and are not needed to use this repository. Frozen copies retain their original bytes, while maintained packages use the new paths.
 
 Old `src.modules` paths are retained for source-checkout compatibility. Use the new `fire_detection.losses`, `fire_detection.wavelet`, and `fire_detection.attention` names in maintained code. A synthetic legacy class reference is tested; arbitrary historical checkpoints have not all been loaded.
 

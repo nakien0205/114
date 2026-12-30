@@ -56,5 +56,52 @@ def test_danger_tier_needs_the_longer_confirm():
 
 def test_parse_two_tier_flags():
     a = vd.parse(['--source', 'x.mp4', '--two-tier'])
-    assert a.two_tier and a.danger_confirm == vd.DANGER['confirm'] and a.danger_high == vd.DANGER['high']
-    assert not vd.parse(['--source', 'x.mp4']).two_tier
+    assert a.two_tier and a.danger_high == vd.DANGER['high']
+    default = vd.parse(['--source', 'x.mp4'])
+    assert default.two_tier and vd.danger_policy(default)['location_ratio'] == 0.35
+    for flags in (['--no-two-tier'], ['--hold'], ['--gate', 'fixed'], ['--gate-off']):
+        old = vd.parse(['--source', 'x.mp4', *flags])
+        assert not old.two_tier and not old.danger_location
+    assert not vd.parse(['--source', 'x.mp4', '--two-tier', '--gate-off']).danger_location
+    with pytest.raises(SystemExit):
+        vd.parse(['--source', 'x.mp4', '--no-two-tier', '--danger-location'])
+
+
+def _danger(*flags):
+    return vd.AlarmLogic(**vd.danger_policy(vd.parse(['--source', 'x.mp4', *flags])))
+
+
+def _box(x, size=1, score=0.6):
+    # 12 by 16, diagonal 20. L35 allows a 7 pixel shift.
+    return [x - 6 * size, 16 - 8 * size, x + 6 * size, 16 + 8 * size, score, 0]
+
+
+def test_location_requires_one_current_anchor_and_resets():
+    alarm, old = _danger(), _danger('--no-danger-location')
+    for i, x in enumerate([20, 25, 30, 35]):
+        assert alarm.step(i / 4, [_box(x)])[0] is None
+        event, _ = old.step(i / 4, [_box(x)])
+    assert event == 'start'
+    alarm.reset()
+    assert alarm.step(1, [_box(30)])[0] is None
+    for i in (5, 6):
+        alarm.step(i / 4, [_box(30)])
+    assert alarm.step(1.75, [_box(100), _box(37)])[0] == 'start'
+    assert alarm.step(3, [_box(150, score=0.3)])[0] is None
+    assert alarm.active and alarm.step(4.51, [])[0] == 'end'
+
+
+@pytest.mark.parametrize('x, expected', [(44, 'start'), (44.01, None)])
+def test_location_uses_larger_diagonal_and_only_high_hits(x, expected):
+    alarm = _danger()
+    for i in range(3):
+        alarm.step(i / 4, [_box(30, size=2), _box(x, score=0.59)])
+    assert alarm.step(0.75, [_box(x)])[0] == expected
+
+
+def test_parse_gate_sets_the_tested_danger_wait():
+    p = lambda *x: vd.parse(['--source', 'x.mp4', '--two-tier', *x])
+    assert (p().gate, p().danger_confirm) == ('flicker1', 1.0)
+    assert (p('--gate', 'fixed').gate, p('--gate', 'fixed').danger_confirm) == ('fixed', 0.5)
+    assert (p('--gate-off').gate, p('--gate-off').danger_confirm) == ('off', 0.5)
+    assert p('--danger-confirm', '2').danger_confirm == 2.0

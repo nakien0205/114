@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "Curated maintained source, frozen experiment snapshots, configs, selected scored results, and documentation; large external data/runtime/checkpoints are omitted.",
-  "main_method": "undecided",
+  "main_method": "YOLO26n-P2-FT + LFG-v1 + two-tier alarm + COCO screen filter + SC-35",
   "citation_complete": false,
   "verification": "File identities and scored-table assembly, not a new model evaluation or complete historical reproduction.",
   "files": [
@@ -11,7 +11,7 @@
     },
     {
       "path": ".gitignore",
-      "sha256": "503e8ae0798b9091cdbe5915024569d64182b4643807a1c3a9b728f86b972112"
+      "sha256": "0a7b54dc9f477a0bfa607445c10543b02fd0cd56d6e2d90d63157c9096637fa5"
     },
     {
       "path": "CITATION.cff",
@@ -23,7 +23,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "81809b361f37708d881f90f37d20bf15d1c74f44ceb5cfb56e7fbf7c97c15e2b"
+      "sha256": "4ad992703df26aaf13eb6da545412ca8111e3731902067170bfa090641c4bc9c"
     },
     {
       "path": "configs/data.yaml",
@@ -91,27 +91,27 @@
     },
     {
       "path": "docs/claims.md",
-      "sha256": "e29d4c7bbb7d4a191d5923ba4cec917e7ac3f33a424c60f66bfc9e7e9d0faad4"
+      "sha256": "9a78b51647e0a7ae884cdc3de8c26113b777b24b49b1a3c0c7243e08bfdeb674"
     },
     {
       "path": "docs/data.md",
-      "sha256": "281b9abe7bbd8dd0578fd93d91b33160db1f94f7b4995df73ade91ca912a5d09"
+      "sha256": "12753f7a4e0191e5e553884f2e2c19ca698ed6c00dd2daaed50c1508acd6872f"
     },
     {
       "path": "docs/repository-map.md",
-      "sha256": "84d10da96942fdd5101cb70c99ecbb13e55116fce72d47b27ef015129f9e08e0"
+      "sha256": "f6ad461efaa99b782cdbe0d9e6e604d549133f68bf92b310b288716eb2ffacd3"
     },
     {
       "path": "docs/reproducibility.md",
-      "sha256": "ee2d75cc558d4fa308802ac580aeedcbdc3f41a828572a99e43f522449c21a12"
+      "sha256": "67b7036febfa3de52cac82ab1c71a5bb39a31572b56b4fd351bb74c6cb75cddf"
     },
     {
       "path": "docs/research-index.md",
-      "sha256": "4da94ad7e703e70294b4176d7e79f750e2221082f696797ea495d3a7e007e5e6"
+      "sha256": "181a3f8f157d577954dc0e7bc389ae9575a17f41eccdf128f616439977876e0e"
     },
     {
       "path": "docs/warning-prototype.md",
-      "sha256": "e97d9d35ac1737e6ff547a8ffeb84b9f5b5a3320d3f086b182cf648db625c3df"
+      "sha256": "a8931647a59a4f8ea6c1f34a4bfb1bbd0ca81c7cbb6ffbbf8767d5734fe999a2"
     },
     {
       "path": "experiments/combined60/adaptive/adaptive_models.py",
@@ -239,7 +239,7 @@
     },
     {
       "path": "experiments/source-provenance.json",
-      "sha256": "aafec96a6022c521faaf34dbe253a30ef9afb0376687866ca25f8e5a5f4239c9"
+      "sha256": "9405686ed860c9a8aea2ec0c69b075d03fb7513971f157da9cf4e893ac96cd66"
     },
     {
       "path": "pyproject.toml",
@@ -438,59 +438,59 @@
       "sha256": "69c6141e12e10c0401f4b77e1ac824eb879902e5d2327365d59ce9422cdb7537"
     },
     {
-      "path": "results/historical/medium-adaptive-comparison-20261027/comparison.csv",
+      "path": "results/historical/medium-adaptive-comparison/comparison.csv",
       "sha256": "bca0fe74ec1d13986df3eb32d83652157df5371e2abe495881d065aa6381e6e6"
     },
     {
-      "path": "results/historical/medium-adaptive-comparison-20261027/verification.json",
+      "path": "results/historical/medium-adaptive-comparison/verification.json",
       "sha256": "2fbb4f195c5daf43bbf5004b0a04cd9a55356bd6dc485502fb4cd1041f3a4f29"
     },
     {
-      "path": "results/historical/medium-neck-final-comparison-20261027/medium-comparison.csv",
+      "path": "results/historical/medium-neck-final-comparison/medium-comparison.csv",
       "sha256": "4108fdb8a50f60e2fcbc7338d7d470214c4e91fcdf68d1ba8ed8ad87ac3b558c"
     },
     {
-      "path": "results/historical/medium-neck-final-comparison-20261027/verification.json",
+      "path": "results/historical/medium-neck-final-comparison/verification.json",
       "sha256": "cf1f017eb369c619c63aa021e4b7ce34a61cd4a947f28ca75ccde48d6ab86dd8"
     },
     {
-      "path": "results/historical/medium-src-comparison-20261029/comparison.csv",
+      "path": "results/historical/medium-src-comparison/comparison.csv",
       "sha256": "ba03a1949a34faccc7177128779c3801b1cc598990ed69efb4cb6e1eb070dc80"
     },
     {
-      "path": "results/historical/medium-src-comparison-20261029/verification.json",
+      "path": "results/historical/medium-src-comparison/verification.json",
       "sha256": "eb022cd87de779b8bcdcb27d7214c94ca708565450e8319969ea69c2daff016c"
     },
     {
-      "path": "results/historical/nano-adaptive-dysample-comparison-20261029/comparison.csv",
+      "path": "results/historical/nano-adaptive-dysample-comparison/comparison.csv",
       "sha256": "1847f167a74512ef472dfc9edc4b5baf778687ad61df8b2a92a321aa3ecc8551"
     },
     {
-      "path": "results/historical/nano-adaptive-dysample-comparison-20261029/verification.json",
+      "path": "results/historical/nano-adaptive-dysample-comparison/verification.json",
       "sha256": "92e19fb170c574624986ca382e8c52b1be0217d224fa8393b764e98d6917adbb"
     },
     {
-      "path": "results/historical/nano-dysample-comparison-20261029/comparison.csv",
+      "path": "results/historical/nano-dysample-comparison/comparison.csv",
       "sha256": "ce64df84d8ab481c5e924668a5ceb153526b4dd07dea16370d370f7fb557dfa1"
     },
     {
-      "path": "results/historical/nano-dysample-comparison-20261029/verification.json",
+      "path": "results/historical/nano-dysample-comparison/verification.json",
       "sha256": "cec48b9032f1540ed8a55c90e27ffd9ab88efbc9170a5331aa9eb6aab359838d"
     },
     {
-      "path": "results/historical/nano-src-comparison-20261028/comparison.csv",
+      "path": "results/historical/nano-src-comparison/comparison.csv",
       "sha256": "198684e9419b3bf866d8673c35fd825856d64cac886e4b3c184ee1b89e737419"
     },
     {
-      "path": "results/historical/nano-src-comparison-20261028/verification.json",
+      "path": "results/historical/nano-src-comparison/verification.json",
       "sha256": "917fa3224314232380e8cfb290790ca23a9278a11c457f1ba8d3bd0a1d705cc7"
     },
     {
-      "path": "results/historical/original-versus-p2-20261030/comparison.csv",
+      "path": "results/historical/original-versus-p2/comparison.csv",
       "sha256": "16f46f02130335b9a7a9eed629e6dfa4b089809da68035248355f3c612a40b05"
     },
     {
-      "path": "results/historical/original-versus-p2-20261030/verification.json",
+      "path": "results/historical/original-versus-p2/verification.json",
       "sha256": "58ed8fb6421d94934fd83dede635488c28a9d84ccfe69b2d743516679e2c02af"
     },
     {

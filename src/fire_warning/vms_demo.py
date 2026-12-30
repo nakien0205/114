@@ -1,19 +1,25 @@
-"""Live fire warning for a VMS: plain YOLO26n-P2 + training-free flicker gate on a camera stream (30 Nov 2026).
+"""Live fire warning for a VMS: YOLO26n-P2 + a flicker gate in the Detect head, on a camera stream.
 
-Per frame, exactly as research/flicker-check-20261126/cache_video_gate.py (the evaluated development replay):
+Gates (--gate): flicker1 = the learned gate, the main model of the thesis (default); fixed = the
+training-free, hand-tuned gate; off = the plain detector. Everything below holds for all of them, except where a
+gate is named. flicker1: fire logits shifted by learned_gate.py, policy 0.40 / 0.30 / 0.5 s / 1.5 s, two-tier danger
+0.60 for 1.0 s with 35% location matching.
+Use --no-danger-location for the alarm policy of the Two-Room Holdout Test.
+Report names: flicker1 = LFG-v1, fixed = HTFG, the detector (mneg) = YOLO26n-P2-FT, 35% location matching = SC-35.
+
+Per frame, exactly as in the evaluated development replay:
   - causal flicker map: grey, long side 640 (INTER_AREA), lag round(fps/25) difference, minus the frame median,
     clipped at 0, exponential average with a 0.5 s time constant; letterboxed like the image (zeros in the padding);
   - image letterboxed to 640 (INTER_LINEAR, pad 114), RGB, FP32;
-  - fire logits shifted by the gate (a = 1, T = T90 = 14.424) before the end-to-end top-k; confidence floor 0.05.
-Alarm logic: research/home-videos-split-20261117/video-stage/replay.py `episodes()`, run online (fire class only).
-Policy from research/flicker-check-20261126/FROZEN_TEST.md: gate on 0.40 / 0.30 / 0.5 s / 1.5 s,
+  - fixed: fire logits shifted by the gate (a = 1, T = T90 = 14.424) before the end-to-end top-k; confidence floor 0.05.
+Alarm logic: the same rule as the offline replay, run online (fire class only). Policy: fixed gate 0.40 / 0.30 / 0.5 s / 1.5 s,
 gate off 0.30 / 0.20 / 0.5 s / 1.5 s.
 
 Outputs: alarm events to a VMS (HTTP URL and/or Milestone-style TCP generic event), snapshot + JSON per episode,
 an annotated RTSP stream (via ffmpeg into an RTSP server such as MediaMTX), an optional window, and a run summary.
 This is a demonstration tool. It does not change any threshold and produces no test evidence.
 
-Two tiers (--two-tier, research/finetune-20261214/TWOTIER_V3.md, 14 Dec 2026): the policy above becomes the
+Two tiers (--two-tier): the policy above becomes the
 "suspect" tier (boxes shown, amber banner, no alarm sinks). The fire alarm ("danger") comes from a stricter AlarmLogic
 (--danger-confirm, --danger-high) fed with the fire boxes left after a screen filter (stock COCO detector: a fire box
 whose centre lies inside a TV / laptop / phone box is dropped). The screen filter is a pipeline rule, not the model.
@@ -25,9 +31,11 @@ Example:
 from __future__ import annotations
 
 import argparse
+import collections
 import gzip
 import hashlib
 import json
+import math
 import queue
 import socket
 import subprocess
@@ -43,16 +51,27 @@ import torch
 
 from .alarm_hold import HeldAlarm, HoldParams, SmokeWarning
 from .flicker_gate import attach
+from .learned_gate import OFFSET, attach_learned
 
 IMG, LONG, TAU_S, TARGET_HZ, FLOOR = 640, 640, 0.5, 25.0, 0.05
-T90 = 14.424218750000001  # research/flicker-check-20261126/flicker_checks.json thresholds.T90
-POLICY = {True: dict(high=0.40, low=0.30, confirm=0.5, grace=1.5),   # gate on (FROZEN_TEST.md)
+T90 = 14.424218750000001  # flicker threshold in gray levels, set on training frames
+POLICY = {True: dict(high=0.40, low=0.30, confirm=0.5, grace=1.5),   # gate on (fixed and flicker1)
           False: dict(high=0.30, low=0.20, confirm=0.5, grace=1.5)}  # gate off
-DANGER = dict(confirm=0.5, high=0.60)  # two-tier danger: TWOTIER_V3.md stage 2 choice (research/twotier-v3-20261214/RESULTS_VIDEO.md)
+DANGER = dict(confirm=0.5, high=0.60)  # two-tier danger, chosen on development videos
+DANGER_CONFIRM = dict(flicker1=1.0, fixed=DANGER['confirm'], off=DANGER['confirm'])  # seconds
+GATE_LABEL = dict(flicker1='flicker 1', fixed='fixed', off='OFF')
 _REPO = Path(__file__).resolve().parents[2]
 WEIGHTS = _REPO / 'models/mneg' if (_REPO / 'models/mneg').is_dir() else Path.home() / 'Downloads/Fire/weights'
 CHECKPOINTS = {'42': (WEIGHTS / 'mneg_42_last.pt', 'baf45bb0444f38b9cebaf81eb65e4609ea6217c4769bbf02e1c48d7c11dfffba'),
                '2026': (WEIGHTS / 'mneg_2026_last.pt', 'd1e3c76b1a23670f6ba8b51416954ca3bd87450f6f9a272ca8bb684e52b4c8a5')}
+FLICKER1 = {'42': (WEIGHTS / 'flicker1_42.pt', '04dad65a9bd040f7f2d2b05d4c18f4546052d2bf619014817908fcf31927e5c6'),
+            '2026': (WEIGHTS / 'flicker1_2026.pt', 'd0594e3a0beb89faaeb6d7daca9f00bbbc2e4f71092e83c8c6731410524d1edb')}
+
+
+def gate_info(gate, seed):
+    if gate == 'flicker1':
+        return dict(kind=gate, offset=OFFSET, sha256=FLICKER1[seed][1])
+    return dict(kind=gate, a=1.0 if gate == 'fixed' else 0.0, T=T90)
 
 
 def sha_file(p):
@@ -65,7 +84,7 @@ def sha_file(p):
 
 # ------------------------------------------------------------------ preprocessing (copied from the research code)
 def letterbox(img):
-    """research/glance-zoom-screen-20261125/screen_eval.py letterbox()."""
+    """Letterbox, same as in the evaluation code."""
     h, w = img.shape[:2]
     r = IMG / max(h, w)
     nh, nw = round(h * r), round(w * r)
@@ -76,12 +95,12 @@ def letterbox(img):
 
 
 def to_tensor(arr):
-    """research/glance-zoom-screen-20261125/screen_eval.py to_tensor()."""
+    """Image to tensor, same as in the evaluation code."""
     return torch.from_numpy(np.ascontiguousarray(arr.transpose(2, 0, 1))).float().div(255)
 
 
 def letterbox_map(m, H, W):
-    """research/flicker-check-20261126/eval_gate.py letterbox_map()."""
+    """Letterbox for the flicker map, same as in the evaluation code."""
     r = IMG / max(H, W)
     nh, nw = round(H * r), round(W * r)
     assert m.shape == (nh, nw), (m.shape, nh, nw)
@@ -123,11 +142,11 @@ def prepare(frame_bgr, fmap):
 
 
 class GatedDetector:
-    """Plain YOLO26n-P2 with the flicker gate in its Detect head.
+    """YOLO26n-P2 with a flicker gate in its Detect head. gate: 'flicker1', 'fixed' (or True) or 'off' (or False).
 
     cuda_graph: the network up to the end-to-end top-k is captured once as a CUDA graph (static batch-1 shapes) and
     replayed per frame; the top-k step (Detect.postprocess) runs normally afterwards. Same kernels, same order:
-    outputs are bit-identical to the eager forward (checked in research/vms-demo-20261130/RESULTS.md); it only removes
+    outputs are bit-identical to the eager forward (checked); it only removes
     Python and kernel-launch overhead."""
     def __init__(self, seed='42', gate=True, device='cuda', half=False, cuda_graph=True):
         path, sha = CHECKPOINTS[seed]
@@ -139,11 +158,22 @@ class GatedDetector:
         m, _ = load_checkpoint(str(path), device='cpu', inplace=False, fuse=False)
         assert m.names == {0: 'fire', 1: 'smoke'}
         self.model = m.to(self.device).float().eval()
-        self.head = attach(self.model, a=1.0 if gate else 0.0, T=T90)
+        gate = {True: 'fixed', False: 'off'}.get(gate, gate)
+        if gate == 'flicker1':
+            gpath, gsha = FLICKER1[seed]
+            if sha_file(gpath) != gsha:
+                raise RuntimeError(f'Flicker 1 weights hash mismatch for seed {seed}: {gpath}')
+            d = torch.load(gpath, map_location='cpu', weights_only=True)
+            assert d['checkpoint_sha256'] == sha, 'flicker 1 weights belong to another detector'
+            self.head = attach_learned(self.model, d['state_dict'])
+        else:
+            self.head = attach(self.model, a=dict(fixed=1.0, off=0.0)[gate], T=T90)
         self.half = half and self.device.type == 'cuda'
         self.dt = torch.float16 if self.half else torch.float32
         if self.half:
             self.model.half()
+            if gate == 'flicker1':
+                self.head.learned_gate.float()  # the gate stays in FP32
         self.gate, self.seed, self.sha, self.path = gate, seed, sha, str(path)
         self.graph = None
         if cuda_graph and self.device.type == 'cuda':
@@ -195,30 +225,60 @@ class GatedDetector:
 
 
 # ------------------------------------------------------------------ alarm logic (replay.py episodes(), online)
+DANGER_LOCATION = 0.35
+
+
+def danger_policy(args):
+    return dict(POLICY[args.gate != 'off'], confirm=args.danger_confirm, high=args.danger_high,
+                location_ratio=DANGER_LOCATION if args.danger_location else None)
+
+
+def _geometry(box):
+    x1, y1, x2, y2 = box[:4]
+    return (x1 + x2) / 2, (y1 + y2) / 2, math.hypot(x2 - x1, y2 - y1)
+
+
 class AlarmLogic:
-    def __init__(self, high, low, confirm, grace):
+    def __init__(self, high, low, confirm, grace, location_ratio=None):
         self.p = dict(high=high, low=low, confirm=confirm, grace=grace)
+        self.location_ratio = location_ratio
         self.reset()
 
     def reset(self):
         self.active, self.last_seen, self.start, self.hit_bins = False, None, None, []
+
+    def _confirmed(self, t, current):
+        # Each quarter-second needs a hit near the SAME current box. Do not
+        # chain matches between adjacent frames, which would allow drift.
+        count = int(self.p['confirm'] / 0.25)
+        if not count:
+            return True
+        bins = {}
+        for ts, points in self.hit_bins:
+            if 0 <= t - ts < count * 0.25:
+                bins.setdefault(int((t - ts) / 0.25), []).extend(points)
+        if len(bins) != count:
+            return False
+        if self.location_ratio is None:
+            return True
+        for x, y, diag in current:
+            if all(any(math.hypot(x - u, y - v) <= self.location_ratio * max(diag, other)
+                       for u, v, other in points) for points in bins.values()):
+                return True
+        return False
 
     def step(self, t, dets):
         """Return (event, shown): event is 'start', 'end' or None; shown are fire boxes >= low while active.
         An 'end' event refers to the episode that ended at self.last_seen (as replay.py records it)."""
         p, event = self.p, None
         fire = [b for b in dets if b[5] == 0]
-        fresh = any(b[4] >= p['high'] for b in fire); seen = [b for b in fire if b[4] >= p['low']]
+        fresh = [b for b in fire if b[4] >= p['high']]
+        seen = [b for b in fire if b[4] >= p['low']]
+        self.hit_bins = [(ts, pts) for ts, pts in self.hit_bins if t - ts < p['confirm']]
         if fresh:
-            self.hit_bins.append(t)
-        self.hit_bins = [x for x in self.hit_bins if t - x <= p['confirm']]  # older hits can never count again
-        if not self.active and fresh:
-            if p['confirm'] == 0:
-                ok = True
-            else:
-                bins = {int((t - x) / 0.25) for x in self.hit_bins if 0 <= t - x <= p['confirm']}
-                ok = all(k in bins for k in range(int(p['confirm'] / 0.25)))
-            if ok:
+            current = [_geometry(b) for b in fresh] if self.location_ratio is not None else []
+            self.hit_bins.append((t, current))
+            if not self.active and self._confirmed(t, current):
                 self.active, self.start, self.last_seen, event = True, t, t, 'start'
         shown = []
         if self.active:
@@ -236,7 +296,7 @@ if not SCREEN_WEIGHTS.exists():
 
 
 class ScreenFilter:
-    """research/alarm-strict-20261214/screen_cache.py, run online: a stock COCO detector (tv 62, laptop 63, cell phone
+    """A stock COCO detector (tv 62, laptop 63, cell phone
     67; conf 0.25; 640 px) runs on a frame only when it has a fire box >= low, at most once per step seconds. Each frame
     uses the latest screen result at or before it; fire boxes whose centre lies inside a screen box are dropped. It can
     only remove fire boxes, never add one."""
@@ -376,7 +436,7 @@ def draw(frame, shown, active, gate, fps, dropped, title, suspect=False):
     elif suspect:
         cv2.rectangle(img, (0, 0), (w, 44), (0, 140, 230), -1)
         cv2.putText(img, 'SUSPECTED FIRE - CHECKING', (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 3)
-    info = f'{title} | gate {"ON" if gate else "OFF"} | {fps:.1f} fps | dropped {dropped}'
+    info = f'{title} | gate {GATE_LABEL[gate]} | {fps:.1f} fps | dropped {dropped}'
     fs = 0.6
     while fs > 0.3 and cv2.getTextSize(info, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)[0][0] > w - 24:
         fs -= 0.05
@@ -387,8 +447,9 @@ def draw(frame, shown, active, gate, fps, dropped, title, suspect=False):
 
 # ------------------------------------------------------------------ source
 class Reader:
-    """Reads frames in a thread. Live sources: bounded queue, frames that do not fit are dropped and counted
-    (the flicker map then sees a gap). Files: every frame is delivered (optionally paced to real time)."""
+    """Reads frames in a thread and numbers them (n = camera frame index, dropped frames included). Live sources: bounded
+    queue, frames that do not fit are dropped and counted (the flicker map then sees a gap; Prep empties this queue at
+    the speed of the map alone, so this is rare). Files: every frame is delivered (optionally paced to real time)."""
     def __init__(self, source, live, realtime, queue_size=64):
         self.source, self.live, self.realtime = source, live, realtime
         self.cap = self._open()
@@ -405,12 +466,12 @@ class Reader:
         return cap
 
     def _worker(self):
-        t0, n = time.time(), 0
+        t0, n = time.time(), -1
         while not self.stopped:
             ok, frame = self.cap.read()
             if not ok:
                 if self.live:
-                    self.q.put(('gap', None, None)); self.cap.release()
+                    self.q.put(('gap', n + 1, None, None)); self.cap.release()
                     while not self.stopped:
                         time.sleep(1.0)
                         try:
@@ -418,11 +479,11 @@ class Reader:
                         except RuntimeError:
                             pass
                     continue
-                self.q.put(('eof', None, None)); return
-            pos = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                self.q.put(('eof', n + 1, None, None)); return
+            pos, n = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000, n + 1
             if self.live:
                 try:
-                    self.q.put_nowait(('frame', frame, pos))
+                    self.q.put_nowait(('frame', n, frame, pos))
                 except queue.Full:
                     self.dropped += 1
             else:
@@ -430,7 +491,7 @@ class Reader:
                     wait = t0 + n / self.fps_reported - time.time()
                     if wait > 0:
                         time.sleep(wait)
-                self.q.put(('frame', frame, pos)); n += 1
+                self.q.put(('frame', n, frame, pos))
 
     def get(self):
         return self.q.get()
@@ -491,27 +552,55 @@ class View:
 
 
 class Prep:
-    """Flicker map + letterbox in their own thread, in frame order (the flicker map must see every frame in order)."""
-    def __init__(self, reader, fps):
-        self.reader, self.flick = reader, FlickerMap(fps)
-        self.q = queue.Queue(maxsize=4)
+    """Flicker map in its own thread, on every frame the reader delivers, in order.
+
+    Files: every frame is also letterboxed here and handed to the detector (nothing is skipped).
+    Live: the map never waits for the detector. At most `pending` frames wait; when the detector falls behind, the oldest
+    waiting frame is skipped for detection only (counted in `skipped`), its flicker is already in the map. This is the
+    "map sees every frame" case of the weak-hardware test. Letterboxing is then done in get(), so
+    skipped frames cost only the map update."""
+    def __init__(self, reader, fps, pending=4):
+        self.reader, self.flick, self.live, self.skipped = reader, FlickerMap(fps), reader.live, 0
+        self.pending, self.buf, self.cond = pending, collections.deque(), threading.Condition()
+        self.q = queue.Queue(maxsize=pending)  # files only
         threading.Thread(target=self._worker, daemon=True).start()
+
+    def _offer(self, item):
+        with self.cond:
+            if item[0] == 'gap':  # the waiting frames belong to the lost stream
+                self.skipped += sum(x[0] == 'frame' for x in self.buf)
+                self.buf.clear()
+            elif sum(x[0] == 'frame' for x in self.buf) >= self.pending:
+                del self.buf[next(k for k, x in enumerate(self.buf) if x[0] == 'frame')]
+                self.skipped += 1
+            self.buf.append(item)
+            self.cond.notify()
 
     def _worker(self):
         while True:
-            kind, frame, pos = self.reader.get()
+            kind, n, frame, pos = self.reader.get()
             if kind == 'gap':
                 self.flick.reset()
             if kind != 'frame':
-                self.q.put((kind, None, None, None))
+                (self._offer if self.live else self.q.put)((kind, n, None, None, None))
                 if kind == 'eof':
                     return
                 continue
-            fmap = self.flick.update(frame)
-            self.q.put(('frame', frame, pos, prepare(frame, fmap)))
+            fmap = self.flick.update(frame)  # a new array each time, so waiting frames keep their own map
+            if self.live:
+                self._offer(('frame', n, frame, pos, fmap))
+            else:
+                self.q.put(('frame', n, frame, pos, prepare(frame, fmap)))
 
     def get(self):
-        return self.q.get()
+        """(kind, camera frame index, frame, pos, prepare() output)."""
+        if not self.live:
+            return self.q.get()
+        with self.cond:
+            while not self.buf:
+                self.cond.wait()
+            kind, n, frame, pos, fmap = self.buf.popleft()
+        return kind, n, frame, pos, prepare(frame, fmap) if kind == 'frame' else None
 
 
 def run(args):
@@ -524,9 +613,9 @@ def run(args):
         with open(events_path, 'a', encoding='utf-8') as fh:
             fh.write(json.dumps(rec) + '\n')
 
-    gate = not args.gate_off
+    gate = args.gate
     det = GatedDetector(args.seed, gate, args.device, args.half, cuda_graph=not args.no_cuda_graph)
-    pol = POLICY[gate].copy()
+    pol = POLICY[gate != 'off'].copy()
     live = not Path(str(args.source)).is_file()
     reader = Reader(args.source, live, args.realtime)
     fps = args.fps or reader.fps_reported
@@ -541,25 +630,25 @@ def run(args):
     smoke = SmokeWarning(AlarmLogic(**spol), cls_id=1) if spol else None  # names {0: fire, 1: smoke} (asserted)
     two_tier = args.two_tier
     if two_tier and hold:
-        raise SystemExit('--two-tier and --hold cannot be combined (the hold rule lost real fires at every setting, '
-                         'research/alarm-strict-20261214/RESCORE2.md)')
-    dpol = dict(pol, confirm=args.danger_confirm, high=args.danger_high) if two_tier else None
+        raise SystemExit('--two-tier and --hold cannot be combined (the hold rule lost real fires at every setting)')
+    dpol = danger_policy(args) if two_tier else None
     danger = AlarmLogic(**dpol) if two_tier else None
     screens = ScreenFilter(args.screen_weights, det.device) if two_tier and not args.no_screen_filter else None
     alarm = danger if two_tier else logic  # the logic that raises the fire alarm
     sinks = AlarmSinks(args, out, log)
     view = View(args, fps) if (args.publish or args.show or args.record) else None
     log(dict(kind='run_start', source=str(args.source), live=live, fps_used=fps, fps_reported=reader.fps_reported,
-             clock=clock, seed=args.seed, checkpoint_sha256=det.sha, gate_a=1.0 if gate else 0.0, gate_T=T90,
+             clock=clock, seed=args.seed, checkpoint_sha256=det.sha, gate=gate_info(gate, args.seed),
              policy=pol, device=str(det.device), half=det.half, cuda_graph=det.graph is not None, flicker_lag=prep.flick.L,
              **(dict(hold=hold.as_dict()) if hold else {}), **(dict(smoke_policy=spol) if spol else {}),
              **(dict(two_tier=True, danger_policy=dpol, screen_filter=screens is not None) if two_tier else {})))
     warnings, suspects, s_start = [], [], None
-    cache_rows, pts, lat, episodes, i, t, t_start = [], [], [], [], 0, 0.0, time.time()
+    # i = camera frame index (time base, logs); done = frames the detector processed. Equal unless live frames were skipped.
+    cache_rows, pts, lat, episodes, i, done, t, t_start = [], [], [], [], 0, 0, 0.0, time.time()
     shown, ep_peak, ep_snap, frame_times = [], 0.0, None, []
     try:
         while True:
-            kind, frame, pos, prepped = prep.get()
+            kind, i, frame, pos, prepped = prep.get()
             if kind == 'eof':
                 break
             if kind == 'gap':  # stream lost: history is no longer causal-consistent
@@ -625,13 +714,13 @@ def run(args):
             if view:
                 recent = frame_times[-31:]
                 cur_fps = (len(recent) - 1) / (recent[-1] - recent[0]) if len(recent) > 1 and recent[-1] > recent[0] else 0
-                view.put((frame, disp, alarm.active, gate, cur_fps, reader.dropped, two_tier and logic.active))
+                view.put((frame, disp, alarm.active, gate, cur_fps, reader.dropped + prep.skipped, two_tier and logic.active))
                 if view.quit:
                     break
-            i += 1
+            done += 1
             if args.max_seconds and time.time() - t_start > args.max_seconds:
                 break
-            if args.max_frames and i >= args.max_frames:
+            if args.max_frames and done >= args.max_frames:
                 break
     except KeyboardInterrupt:
         pass
@@ -647,27 +736,28 @@ def run(args):
             view.close()
     wall = time.time() - t_start
     a = np.array(lat[30:] if len(lat) > 60 else lat) if lat else np.array([0.0])
-    summary = dict(source=str(args.source), live=live, frames_processed=i, frames_dropped_by_reader=reader.dropped,
+    summary = dict(source=str(args.source), live=live, frames_processed=done, frames_dropped_by_reader=reader.dropped,
+                   frames_skipped_by_detector=prep.skipped,  # their flicker is in the map
                    display_frames_dropped=(view.dropped + (view.pub.dropped if view.pub else 0)) if view else 0,
                    reconnects=reader.reconnects, wall_s=round(wall, 2),
-                   processed_fps=round(i / wall, 2) if wall else None, source_fps=fps,
+                   processed_fps=round(done / wall, 2) if wall else None, source_fps=fps,
                    inference_latency_ms=dict(mean=round(float(a.mean()), 2), p50=round(float(np.percentile(a, 50)), 2),
                                              p95=round(float(np.percentile(a, 95)), 2), max=round(float(a.max()), 2),
-                                             note='per frame: upload + network + top-k + alarm logic (flicker map and letterbox run in a parallel thread); first 30 frames excluded'),
-                   real_time=bool(reader.dropped == 0 and (not live or i / wall >= 0.97 * fps)) if wall else None,
+                                             note='per frame: upload + network + top-k + alarm logic (the flicker map runs in a parallel thread; the letterbox too for files); first 30 frames excluded'),
+                   real_time=bool(reader.dropped + prep.skipped == 0 and (not live or done / wall >= 0.97 * fps)) if wall else None,
                    device=str(det.device), gpu=torch.cuda.get_device_name(0) if det.device.type == 'cuda' else None,
                    half=det.half, cuda_graph=det.graph is not None, seed=args.seed, checkpoint_sha256=det.sha,
-                   gate_a=1.0 if gate else 0.0, gate_T=T90, policy=pol, clock=clock, episodes=episodes,
+                   gate=gate_info(gate, args.seed), policy=pol, clock=clock, episodes=episodes,
                    **(dict(hold=hold.as_dict()) if hold else {}),
                    **(dict(smoke_policy=spol, smoke_warnings=warnings) if spol else {}),
                    **(dict(two_tier=True, danger_policy=dpol, suspect_episodes=suspects,
                            screen_checks=screens.checks if screens else None) if two_tier else {}))
     (out / 'summary.json').write_text(json.dumps(summary, indent=1), encoding='utf-8')
-    log(dict(kind='run_end', **{k: summary[k] for k in ('frames_processed', 'frames_dropped_by_reader', 'processed_fps', 'inference_latency_ms')}))
+    log(dict(kind='run_end', **{k: summary[k] for k in ('frames_processed', 'frames_dropped_by_reader', 'frames_skipped_by_detector', 'processed_fps', 'inference_latency_ms')}))
     if args.cache_out:
-        doc = dict(video=Path(str(args.source)).name, fps=fps, frames=i, pts_s=pts, checkpoint=f's{args.seed}{"gate" if gate else ""}',
+        doc = dict(video=Path(str(args.source)).name, fps=fps, frames=done, pts_s=pts, checkpoint=f's{args.seed}' + dict(flicker1='flicker1', fixed='gate', off='')[gate],
                    checkpoint_sha256=det.sha, conf_floor=FLOOR, imgsz=IMG, half=det.half,
-                   gate=dict(a=1.0 if gate else 0.0, T=T90), detections=cache_rows)
+                   gate=gate_info(gate, args.seed), detections=cache_rows)
         with gzip.open(args.cache_out, 'wt', encoding='utf-8') as fh:
             json.dump(doc, fh, separators=(',', ':'))
     return summary
@@ -678,7 +768,9 @@ def parse(argv=None):
     p.add_argument('--source', required=True, help='rtsp://..., http://... (MJPEG), a video file, or a webcam index')
     p.add_argument('--fps', type=float, help='frame rate of the source (RTSP often reports a wrong one)')
     p.add_argument('--seed', choices=list(CHECKPOINTS), default='42')
-    p.add_argument('--gate-off', action='store_true', help='a = 0: the plain baseline, with its own alarm policy')
+    p.add_argument('--gate', choices=list(DANGER_CONFIRM), default='flicker1', help='flicker1: learned gate, the main model; '
+                   'fixed: the training-free, hand-tuned gate; off: the plain baseline, with its own alarm policy')
+    p.add_argument('--gate-off', dest='gate', action='store_const', const='off', help='same as --gate off')
     p.add_argument('--device', default='cuda', help='cuda or cpu')
     p.add_argument('--half', action='store_true', help='FP16 on CUDA (not the evaluated FP32 setting)')
     p.add_argument('--no-cuda-graph', action='store_true', help='plain eager forward (slower; same outputs)')
@@ -711,16 +803,29 @@ def parse(argv=None):
     p.add_argument('--hold-window', type=float, default=HoldParams.window, help='growth window, s')
     p.add_argument('--hold-persist', type=float, default=HoldParams.persist, help='growth must hold this many s')
     p.add_argument('--hold-gap', type=float, default=HoldParams.gap, help='a fire track survives misses up to this many s')
-    p.add_argument('--two-tier', action='store_true', help='the policy above only shows "suspected fire" boxes; the '
-                   'fire alarm needs --danger-confirm / --danger-high after the screen filter (TWOTIER_V3.md)')
-    p.add_argument('--danger-confirm', type=float, default=DANGER['confirm'], help='danger: seconds of continuous hits')
+    p.add_argument('--two-tier', action=argparse.BooleanOptionalAction, help='default for flicker1 unless using --hold. '
+                   'The policy above only shows "suspected fire" boxes; the '
+                   'fire alarm needs --danger-confirm / --danger-high after the screen filter')
+    p.add_argument('--danger-confirm', type=float, help='danger: seconds of continuous hits '
+                   '(default: 1.0 for flicker1, 0.5 for the others)')
     p.add_argument('--danger-high', type=float, default=DANGER['high'], help='danger: start threshold')
+    p.add_argument('--danger-location', action=argparse.BooleanOptionalAction,
+                   help='require hits within 35%% of the larger box diagonal to start danger (default for flicker1)')
     p.add_argument('--no-screen-filter', action='store_true', help='two-tier without the COCO screen filter')
     p.add_argument('--screen-weights', default=str(SCREEN_WEIGHTS), help='COCO detector for the screen filter')
     p.add_argument('--suspect-url', help='HTTP URL called when a suspect episode starts (two-tier)')
     p.add_argument('--max-seconds', type=float)
     p.add_argument('--max-frames', type=int)
-    return p.parse_args(argv)
+    a = p.parse_args(argv)
+    if a.two_tier is None:
+        a.two_tier = not a.hold and (a.gate == 'flicker1' or bool(a.danger_location))
+    if a.danger_location and not a.two_tier:
+        p.error('--danger-location requires --two-tier')
+    if a.danger_location is None:
+        a.danger_location = a.two_tier and a.gate == 'flicker1'
+    if a.danger_confirm is None:
+        a.danger_confirm = DANGER_CONFIRM[a.gate]
+    return a
 
 
 def main(argv=None):
