@@ -307,6 +307,7 @@ class ScreenFilter:
         self.model, self.device = YOLO(str(weights)), device
         self.half = str(device).startswith('cuda')
         self.reset()
+        self.detect(np.zeros((360, 640, 3), np.uint8))  # slow first call now, not at the first fire
 
     def reset(self):
         self.last_t, self.boxes, self.checks = -1e9, [], 0
